@@ -1,22 +1,21 @@
-# Render Blueprint: one web service + a small disk that keeps the jobs,
-# the applied list and the search terms between restarts and deploys.
+# Render Blueprint for the free plan.
+# Free web services have no permanent disk, so the data (jobs, applied list,
+# search terms) is kept in a free Postgres database, e.g. from neon.tech.
+# On the free plan the board sleeps after 15 minutes without visitors and
+# takes about a minute to wake up when someone opens it.
 services:
   - type: web
     name: positions-radar
     runtime: docker
-    plan: starter          # a paid plan is needed for the disk
+    plan: free
     region: frankfurt      # closest Render region to Israel
     healthCheckPath: /healthz
     autoDeploy: true       # every push to the branch goes online automatically
-    disk:
-      name: radar-data
-      mountPath: /var/data
-      sizeGB: 1
     envVars:
-      - key: RADAR_DATA_DIR
-        value: /var/data
+      - key: DATABASE_URL
+        sync: false        # Render asks for it: paste the Neon connection string
       - key: RADAR_PASSWORD
-        sync: false        # Render asks you for it when you create the service
+        sync: false        # Render asks for it: the password for the board
       - key: RADAR_AUTO_SCRAPE_HOURS
         value: "12"
       - key: RADAR_ALLOW_DEMO

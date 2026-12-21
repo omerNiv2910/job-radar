@@ -42,6 +42,10 @@ AUTO_SCRAPE_HOURS = float(os.getenv("RADAR_AUTO_SCRAPE_HOURS", "0"))
 # jobs never mix with real ones.
 ALLOW_DEMO = os.getenv("RADAR_ALLOW_DEMO", "true").lower() in ("1", "true", "yes")
 
+# Postgres connection string (e.g. from a free Neon database). When set, data is
+# kept in the database instead of JSON files, so it survives restarts on free hosting.
+DATABASE_URL = os.getenv("DATABASE_URL", "")
+
 DATA_DIR = Path(os.getenv("RADAR_DATA_DIR", Path(__file__).resolve().parent / "data"))
 JOBS_FILE = DATA_DIR / "jobs.json"
 APPLIED_FILE = DATA_DIR / "applied.json"

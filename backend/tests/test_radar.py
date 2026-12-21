@@ -1,3 +1,4 @@
+import os
 import sys
 from datetime import date
 from pathlib import Path
@@ -11,11 +12,25 @@ import config  # noqa: E402
 TERMS = list(config.DEFAULT_TERMS)
 
 
-@pytest.fixture()
-def client(tmp_path, monkeypatch):
+TEST_DB = os.getenv("TEST_DATABASE_URL", "")
+
+
+@pytest.fixture(params=["files", "database"])
+def client(request, tmp_path, monkeypatch):
     monkeypatch.setattr(config, "JOBS_FILE", tmp_path / "jobs.json")
     monkeypatch.setattr(config, "APPLIED_FILE", tmp_path / "applied.json")
     monkeypatch.setattr(config, "SETTINGS_FILE", tmp_path / "settings.json")
+    if request.param == "database":
+        if not TEST_DB:
+            pytest.skip("set TEST_DATABASE_URL to a throwaway Postgres database to run")
+        import psycopg
+        with psycopg.connect(TEST_DB) as conn:
+            conn.execute("DROP TABLE IF EXISTS radar_store")
+        import storage
+        monkeypatch.setattr(storage, "_table_ready", False)
+        monkeypatch.setattr(config, "DATABASE_URL", TEST_DB)
+    else:
+        monkeypatch.setattr(config, "DATABASE_URL", "")
     from fastapi.testclient import TestClient
     import server
     return TestClient(server.app)
