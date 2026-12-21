@@ -56,7 +56,7 @@ export default function RadarTab({ board, onReload, onApply, onError }) {
       ) : visible.length === 0 ? (
         <div className="pr-empty">
           {jobs.length === 0
-            ? <>No jobs yet. Press <b>Run scraper now</b> to search LinkedIn and Glassdoor.</>
+            ? <>No jobs yet. Press <b>Run scraper now</b> to search LinkedIn and Glassdoor (it takes a few minutes).</>
             : 'No jobs match these filters.'}
         </div>
       ) : (
@@ -135,15 +135,20 @@ function ScrapeBar({ board, onDone, onError, showTerms, onToggleTerms }) {
         <button className="pr-btn" onClick={onToggleTerms} aria-expanded={showTerms}>
           ✎ Search terms
         </button>
-        <button className="pr-link" onClick={() => start(true)} disabled={running}
-                title="Fill the board with made-up sample jobs, without going online">
-          Load demo data
-        </button>
+        {board?.demo_allowed && (
+          <button className="pr-link" onClick={() => start(true)} disabled={running}
+                  title="Fill the board with made-up sample jobs, without going online">
+            Load demo data
+          </button>
+        )}
       </div>
       <div className="pr-scrape-info pr-muted">
         {running
           ? `Searching LinkedIn and Glassdoor for every term. This can take a few minutes.`
           : board?.updated_at ? `Last run ${formatDateTime(board.updated_at)}` : 'Not run yet'}
+        {!running && board?.auto_scrape_hours > 0 && (
+          <span>· updates automatically every {board.auto_scrape_hours} hours</span>
+        )}
         {!running && sources.map(([site, s]) => (
           <span key={site} className={`pr-status ${s.ok ? 'ok' : 'bad'}`} title={s.error || ''}>
             {SOURCE_LABEL[site] ?? site}: {s.ok ? `${s.count} found` : 'failed'}{s.demo ? ' (demo)' : ''}

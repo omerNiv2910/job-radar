@@ -83,3 +83,18 @@ def test_terms_editing(client):
     titles = {j["title"] for j in client.get("/api/jobs").json()["jobs"]}
     assert "FP&A Manager" in titles
     assert client.put("/api/terms", json={"terms": ["  "]}).status_code == 400
+
+
+def test_password(client, monkeypatch):
+    monkeypatch.setattr(config, "PASSWORD", "s3cret")
+    r = client.get("/api/jobs")
+    assert r.status_code == 401 and "Basic" in r.headers["www-authenticate"]
+    assert client.get("/api/jobs", auth=("anyone", "wrong")).status_code == 401
+    assert client.get("/api/jobs", auth=("anyone", "s3cret")).status_code == 200
+    assert client.get("/healthz").status_code == 200  # host health check stays open
+
+
+def test_demo_can_be_turned_off(client, monkeypatch):
+    monkeypatch.setattr(config, "ALLOW_DEMO", False)
+    assert client.post("/api/scrape", json={"demo": True}).status_code == 403
+    assert client.get("/api/jobs").json()["demo_allowed"] is False

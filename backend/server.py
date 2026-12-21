@@ -3,6 +3,7 @@
     uvicorn server:app --reload --port 8000
 
 Endpoints
+    GET    /healthz                  health check for the host (no password)
     GET    /api/jobs                 board jobs (jobs you applied to are left out)
     POST   /api/scrape               run the scraper now (in the background)
     GET    /api/scrape/status        is a run going on, and how did the last one end
@@ -14,11 +15,15 @@ Endpoints
     DELETE /api/applied/{job_id}     move a job back to the board
 """
 
+import base64
+import secrets
 import threading
+import time
+from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 
-from fastapi import FastAPI, HTTPException
-from fastapi.responses import FileResponse
+from fastapi import FastAPI, HTTPException, Request
+from fastapi.responses import FileResponse, PlainTextResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
@@ -28,8 +33,43 @@ import storage
 
 STATUSES = ["Applied", "Interviewing", "Offer", "Rejected", "Withdrawn"]
 
-app = FastAPI(title="Positions Radar")
+@asynccontextmanager
+async def lifespan(app):
+    if config.AUTO_SCRAPE_HOURS > 0:
+        threading.Thread(target=_auto_scrape_loop, daemon=True).start()
+    yield
+
+
+app = FastAPI(title="Positions Radar", lifespan=lifespan)
 _mutate = threading.Lock()  # serialises read-modify-write of the JSON files
+
+
+# --------------------------------------------------------------------------- #
+# Password (HTTP Basic auth: the browser asks once and remembers it)
+# --------------------------------------------------------------------------- #
+
+def _password_ok(header: str) -> bool:
+    if not header.startswith("Basic "):
+        return False
+    try:
+        _, _, given = base64.b64decode(header[6:]).decode().partition(":")
+    except Exception:
+        return False
+    return secrets.compare_digest(given.encode(), config.PASSWORD.encode())
+
+
+@app.middleware("http")
+async def require_password(request: Request, call_next):
+    if config.PASSWORD and request.url.path != "/healthz" \
+            and not _password_ok(request.headers.get("authorization", "")):
+        return PlainTextResponse("Password needed", status_code=401,
+                                 headers={"WWW-Authenticate": 'Basic realm="Positions Radar"'})
+    return await call_next(request)
+
+
+@app.get("/healthz", include_in_schema=False)
+def healthz():
+    return {"ok": True}
 
 
 # --------------------------------------------------------------------------- #
@@ -54,6 +94,33 @@ def _do_scrape(demo: bool) -> None:
         _run.update(running=False, finished_at=_now(), error=error)
 
 
+def _start_run(demo: bool) -> dict:
+    """Start a scraper run in the background unless one is already going."""
+    with _run_lock:
+        if not _run["running"]:
+            _run.update(running=True, started_at=_now(), finished_at=None, error=None, demo=demo)
+            threading.Thread(target=_do_scrape, args=(demo,), daemon=True).start()
+        return dict(_run)
+
+
+def _board_age_hours() -> float:
+    updated = storage.load_jobs().get("updated_at")
+    if not updated:
+        return float("inf")
+    return (datetime.now(timezone.utc) - datetime.fromisoformat(updated)).total_seconds() / 3600
+
+
+def _auto_scrape_loop() -> None:
+    """Keep the board fresh: scrape whenever it is older than AUTO_SCRAPE_HOURS."""
+    while True:
+        try:
+            if _board_age_hours() >= config.AUTO_SCRAPE_HOURS:
+                _start_run(demo=False)
+        except Exception:
+            pass  # try again on the next check
+        time.sleep(15 * 60)
+
+
 class ScrapeRequest(BaseModel):
     demo: bool = False
 
@@ -61,12 +128,9 @@ class ScrapeRequest(BaseModel):
 @app.post("/api/scrape", status_code=202)
 def start_scrape(req: ScrapeRequest | None = None):
     demo = bool(req and req.demo)
-    with _run_lock:
-        if _run["running"]:
-            return dict(_run)
-        _run.update(running=True, started_at=_now(), finished_at=None, error=None, demo=demo)
-    threading.Thread(target=_do_scrape, args=(demo,), daemon=True).start()
-    return dict(_run)
+    if demo and not config.ALLOW_DEMO:
+        raise HTTPException(403, "Demo data is turned off here.")
+    return _start_run(demo)
 
 
 @app.get("/api/scrape/status")
@@ -120,7 +184,8 @@ def get_jobs():
         matched = scraper.match_title(job["title"], terms)
         if matched:
             jobs.append({**job, "matched": matched})
-    return {**payload, "jobs": jobs, "terms": terms}
+    return {**payload, "jobs": jobs, "terms": terms, "demo_allowed": config.ALLOW_DEMO,
+            "auto_scrape_hours": config.AUTO_SCRAPE_HOURS}
 
 
 class ApplyRequest(BaseModel):

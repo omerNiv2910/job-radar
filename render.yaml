@@ -1,0 +1,25 @@
+# Render Blueprint: one web service + a small disk that keeps the jobs,
+# the applied list and the search terms between restarts and deploys.
+services:
+  - type: web
+    name: positions-radar
+    runtime: docker
+    plan: starter          # a paid plan is needed for the disk
+    region: frankfurt      # closest Render region to Israel
+    healthCheckPath: /healthz
+    autoDeploy: true       # every push to the branch goes online automatically
+    disk:
+      name: radar-data
+      mountPath: /var/data
+      sizeGB: 1
+    envVars:
+      - key: RADAR_DATA_DIR
+        value: /var/data
+      - key: RADAR_PASSWORD
+        sync: false        # Render asks you for it when you create the service
+      - key: RADAR_AUTO_SCRAPE_HOURS
+        value: "12"
+      - key: RADAR_ALLOW_DEMO
+        value: "false"
+      - key: RADAR_LOCATION
+        value: Israel
