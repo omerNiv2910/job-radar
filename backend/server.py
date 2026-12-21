@@ -19,11 +19,12 @@ import base64
 import secrets
 import threading
 import time
+import traceback
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 
 from fastapi import FastAPI, HTTPException, Request
-from fastapi.responses import FileResponse, PlainTextResponse
+from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
@@ -41,6 +42,12 @@ async def lifespan(app):
 
 
 app = FastAPI(title="Positions Radar", lifespan=lifespan)
+
+
+@app.exception_handler(storage.DatabaseError)
+async def database_error(request: Request, exc: storage.DatabaseError):
+    # Show the real reason on the board instead of a bare "Internal Server Error".
+    return JSONResponse({"detail": str(exc)}, status_code=503)
 _mutate = threading.Lock()  # serialises read-modify-write of the JSON files
 
 
@@ -88,8 +95,12 @@ def _do_scrape(demo: bool) -> None:
     error = None
     try:
         scraper.refresh(demo=demo)
+    except storage.DatabaseError as exc:
+        error = str(exc)
+        print(f"[scraper] {error}", flush=True)
     except Exception as exc:
         error = str(exc)
+        traceback.print_exc()
     with _run_lock:
         _run.update(running=False, finished_at=_now(), error=error)
 
@@ -117,7 +128,7 @@ def _auto_scrape_loop() -> None:
             if _board_age_hours() >= config.AUTO_SCRAPE_HOURS:
                 _start_run(demo=False)
         except Exception:
-            pass  # try again on the next check
+            traceback.print_exc()  # shows in the host's logs; try again on the next check
         time.sleep(15 * 60)
 
 

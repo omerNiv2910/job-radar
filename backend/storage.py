@@ -8,6 +8,7 @@ Two modes:
 
 import json
 import os
+import re
 import tempfile
 import threading
 from pathlib import Path
@@ -45,11 +46,40 @@ def _write_file(path: Path, data) -> None:
 _table_ready = False
 
 
+class DatabaseError(Exception):
+    """The database could not be reached; the message is safe to show (no password)."""
+
+
+def clean_database_url(raw: str) -> str:
+    """Undo common copy-paste slips: a `psql` prefix, `DATABASE_URL=`, quotes, spaces."""
+    url = (raw or "").strip()
+    url = re.sub(r"^(psql|DATABASE_URL\s*=)\s*", "", url, flags=re.I).strip()
+    url = url.strip("'\"` ").strip()
+    if url.startswith("postgres://"):
+        url = "postgresql://" + url[len("postgres://"):]
+    return url
+
+
+def _safe_message(exc: Exception) -> str:
+    text = " ".join(str(exc).split())
+    # Never echo a connection string (it holds the password).
+    text = re.sub(r"postgres(ql)?://\S+", "postgresql://…", text)
+    text = re.sub(r"(password=)\S+", r"\1…", text, flags=re.I)
+    return text[:300]
+
+
 def _connect():
     global _table_ready
     import psycopg  # only needed when a database is configured
 
-    conn = psycopg.connect(config.DATABASE_URL, connect_timeout=15)
+    url = clean_database_url(config.DATABASE_URL)
+    if not url.startswith("postgresql://"):
+        raise DatabaseError("DATABASE_URL in Render is not a Postgres address: it should start "
+                            "with postgresql:// (copy the connection string from Neon again).")
+    try:
+        conn = psycopg.connect(url, connect_timeout=15)
+    except psycopg.Error as exc:
+        raise DatabaseError(f"Can't connect to the database: {_safe_message(exc)}") from None
     if not _table_ready:
         conn.execute("CREATE TABLE IF NOT EXISTS radar_store "
                      "(key text PRIMARY KEY, value jsonb NOT NULL, "
