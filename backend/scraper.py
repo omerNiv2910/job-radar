@@ -1,7 +1,7 @@
 """Fetch FP&A-style jobs from LinkedIn and Glassdoor and save them for the board.
 
 Run it on its own:
-    python scraper.py            # scrape LinkedIn + Glassdoor (last 7 days)
+    python scraper.py            # scrape LinkedIn + Glassdoor (last 3 weeks)
     python scraper.py --demo     # write sample jobs instead (no network needed)
     python scraper.py --add-term "Budget analyst"      # save a new search term, then scrape
     python scraper.py --term "Controller"              # one-off search, terms not saved
@@ -85,7 +85,10 @@ def job_id(source: str, url: str) -> str:
     return hashlib.sha1(f"{source}|{url}".encode()).hexdigest()[:16]
 
 
-def make_job(source, title, company, location, url, posted, matched) -> dict:
+def make_job(source, title, company, location, url, posted, matched,
+             posted_at: str | None = None) -> dict:
+    """`posted` is the posting date (YYYY-MM-DD). `posted_at` is a more exact UTC time
+    when the site gives one (LinkedIn's "2 hours ago"), so the board can show hours."""
     return {
         "id": job_id(source, url),
         "source": source,
@@ -94,8 +97,65 @@ def make_job(source, title, company, location, url, posted, matched) -> dict:
         "location": location or "",
         "url": url,
         "date_posted": posted,
+        "posted_at": posted_at,
         "matched": matched,
     }
+
+
+# --------------------------------------------------------------------------- #
+# Exact posting times
+# --------------------------------------------------------------------------- #
+
+_AGO = re.compile(r"(\d+)\s*(second|minute|min|hour|hr|day|week|month)s?\s+ago", re.I)
+_UNIT_SECONDS = {"second": 1, "minute": 60, "min": 60, "hour": 3600, "hr": 3600,
+                 "day": 86400, "week": 7 * 86400, "month": 30 * 86400}
+
+
+def parse_ago(text: str, now: datetime) -> datetime | None:
+    """Turn a site's "2 hours ago" / "just now" into a UTC time. Only minute and hour
+    texts are precise enough to keep; days and weeks are already covered by the date."""
+    text = (text or "").strip().lower()
+    if text in ("just now", "moments ago", "now"):
+        return now
+    m = _AGO.search(text)
+    if not m:
+        return None
+    unit = m.group(2).lower()
+    if unit not in ("second", "minute", "min", "hour", "hr"):
+        return None
+    return now - timedelta(seconds=int(m.group(1)) * _UNIT_SECONDS[unit])
+
+
+# LinkedIn's job cards show "2 hours ago", but JobSpy keeps only the date. This wraps
+# JobSpy's card parser to also note that text, keyed by the job's URL.
+_LINKEDIN_AGO: dict[str, str] = {}
+
+
+def _capture_linkedin_ago() -> None:
+    try:
+        from jobspy.linkedin import LinkedIn
+    except ImportError:
+        return
+    if getattr(LinkedIn, "_radar_ago", False):
+        return
+    original = LinkedIn._process_job
+
+    def process(self, job_card, job_id):
+        post = original(self, job_card, job_id)
+        try:
+            tag = job_card.find("time")
+            if tag is not None:
+                _LINKEDIN_AGO[post.job_url] = tag.get_text(" ", strip=True)
+        except Exception:
+            pass  # the exact time is a nice-to-have; never lose the job over it
+        return post
+
+    LinkedIn._process_job = process
+    LinkedIn._radar_ago = True
+
+
+def _sort_key(job: dict) -> str:
+    return job.get("posted_at") or job.get("date_posted") or ""
 
 
 def _is_recent(posted: str | None, today: date) -> bool:
@@ -112,6 +172,7 @@ def scrape_site(site: str, terms: list[str]) -> tuple[list[dict], str | None]:
     """Scrape one site for every search term. Returns (jobs, error message or None)."""
     from jobspy import scrape_jobs  # imported here so --demo and tests need no network libs
 
+    _capture_linkedin_ago()
     jobs, errors = [], []
     for i, term in enumerate(terms):
         if i:
@@ -137,14 +198,19 @@ def scrape_site(site: str, terms: list[str]) -> tuple[list[dict], str | None]:
             url = _clean(row.get("job_url"))
             if not matched or not url:
                 continue
+            posted = _iso_date(row.get("date_posted"))
+            exact = parse_ago(_LINKEDIN_AGO.pop(url, ""), datetime.now(timezone.utc))
+            if exact and not posted:
+                posted = exact.date().isoformat()
             jobs.append(make_job(
                 source=site,
                 title=title,
                 company=_clean(row.get("company")),
                 location=_location_text(row.get("location")),
                 url=url,
-                posted=_iso_date(row.get("date_posted")),
+                posted=posted,
                 matched=matched,
+                posted_at=exact.isoformat(timespec="seconds") if exact else None,
             ))
     error = None
     if errors and not jobs:
@@ -166,12 +232,16 @@ def merge(old_jobs: list[dict], new_jobs: list[dict], today: date, terms: list[s
     for job in new_jobs:
         existing = by_id.get(job["id"])
         job = {**job, "first_seen": (existing or job).get("first_seen") or today.isoformat()}
+        if existing and not job.get("posted_at") and existing.get("posted_at"):
+            # LinkedIn says "1 day ago" once a post is older: keep the exact time seen earlier.
+            job["posted_at"] = existing["posted_at"]
+            job["date_posted"] = existing.get("date_posted") or job.get("date_posted")
         by_id[job["id"]] = job
 
     # The same posting can come back for several search terms or with tracking
     # parameters in the URL; also collapse same title + company on the same site.
     seen, result = set(), []
-    for job in sorted(by_id.values(), key=lambda j: j.get("date_posted") or "", reverse=True):
+    for job in sorted(by_id.values(), key=_sort_key, reverse=True):
         key = (job["source"], normalize(job["title"]), normalize(job["company"]))
         if key in seen or not _is_recent(job.get("date_posted"), today):
             continue

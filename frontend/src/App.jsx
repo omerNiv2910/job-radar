@@ -3,6 +3,9 @@ import { api } from './api.js'
 import RadarTab from './RadarTab.jsx'
 import AppliedTab from './AppliedTab.jsx'
 
+const windowText = (days) =>
+  days % 7 === 0 ? `last ${days / 7 === 1 ? 'week' : `${days / 7} weeks`}` : `last ${days} days`
+
 export default function App() {
   const [tab, setTab] = useState('radar')
   const [board, setBoard] = useState(null)       // /api/jobs payload
@@ -50,7 +53,10 @@ export default function App() {
           <span className="pr-logo" aria-hidden>◎</span>
           <div>
             <h1>Positions Radar</h1>
-            <p className="pr-muted">LinkedIn + Glassdoor · last 7 days{board?.location ? ` · ${board.location}` : ''}</p>
+            <p className="pr-muted">
+              LinkedIn + Glassdoor · {windowText(board?.max_age_days ?? 21)}
+              {board?.location ? ` · ${board.location}` : ''}
+            </p>
           </div>
         </div>
         <nav className="pr-tabs" role="tablist">

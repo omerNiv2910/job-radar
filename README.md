@@ -1,11 +1,11 @@
 # Positions Radar
 
-A job board that collects **FP&A / financial planning** roles posted on **LinkedIn** and **Glassdoor** in the last 7 days, plus a tracker for the jobs you applied to.
+A job board that collects **FP&A / financial planning** roles posted on **LinkedIn** and **Glassdoor** in the last 3 weeks, plus a tracker for the jobs you applied to.
 
 - **Radar tab**: matching jobs. Click a job to open its posting on LinkedIn/Glassdoor. Press **✓ I applied** to move it to the Applied tab.
 - **Applied tab**: every job you applied to, with a status (Applied, Interviewing, Offer, Rejected, Withdrawn), notes, and an *Undo* that puts it back on the Radar.
 - **Run scraper now**: fetches fresh jobs on demand (also runnable from the command line).
-- **Search terms**: add or remove the job titles to look for. Saved for every later run.
+- **Edit Items**: add or remove the job titles to look for. Saved for every later run.
 
 A job is shown only if its **title** contains one of the search terms (case-insensitive; `FP & A` = `FP&A`). The starting terms are:
 `FP&A analyst`, `Senior FP&A analyst`, `Financial planning analyst`, `Finance business partner`.
@@ -71,7 +71,7 @@ Glassdoor blocks requests from servers like Render's (in testing it refused ever
 
 ```bash
 cd backend
-python scraper.py                                # scrape with the saved terms
+python scraper.py                                # scrape with the saved terms (last 3 weeks)
 python scraper.py --term "Budget analyst"        # one-off search, terms not saved
 python scraper.py --add-term "Budget analyst"    # save a new term, then scrape
 python scraper.py --remove-term "Finance business partner"
@@ -90,7 +90,7 @@ Environment variables (see `backend/config.py`):
 |---|---|---|
 | `RADAR_LOCATION` | `Israel` | Where to search (e.g. `Tel Aviv`, `London`) |
 | `RADAR_GLASSDOOR_COUNTRY` | `usa` | Which Glassdoor site to search through. Glassdoor has no Israeli site, so glassdoor.com is used with the location above |
-| `RADAR_MAX_AGE_DAYS` | `7` | Only jobs posted in the last N days |
+| `RADAR_MAX_AGE_DAYS` | `21` | Only jobs posted in the last N days |
 | `RADAR_RESULTS_PER_SEARCH` | `50` | Results per site, per term |
 | `RADAR_SITES` | `linkedin,glassdoor` | Which sites to scrape |
 | `RADAR_PAUSE_SECONDS` | `4` | Pause between searches, to avoid rate limits |

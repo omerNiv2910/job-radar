@@ -56,7 +56,7 @@ def test_merge_dedupes_and_drops_old_jobs():
     today = date(2026, 12, 21)
     a = make_job("linkedin", "FP&A Analyst", "Acme", "", "u1", "2026-12-20", None)
     dup = make_job("linkedin", "FP&A Analyst", "Acme", "", "u1?trk=x", "2026-12-19", None)
-    old = make_job("linkedin", "FP&A Analyst", "Old Co", "", "u2", "2026-12-01", None)
+    old = make_job("linkedin", "FP&A Analyst", "Old Co", "", "u2", "2026-11-20", None)
     other = make_job("glassdoor", "Accountant", "Acme", "", "u3", "2026-12-20", None)
     result = merge([old, other], [a, dup], today, TERMS)
     assert [j["url"] for j in result] == ["u1"]
@@ -134,3 +134,55 @@ def test_database_errors_are_shown_without_password(client, monkeypatch):
     assert "s3cretpw" not in r.text
     monkeypatch.setattr(config, "DATABASE_URL", "neondb_owner:pw@host")
     assert "should start with postgresql://" in client.get("/api/jobs").json()["detail"]
+
+
+def test_parse_ago():
+    from datetime import datetime, timedelta, timezone
+    from scraper import parse_ago
+    now = datetime(2026, 12, 21, 12, 0, tzinfo=timezone.utc)
+    assert parse_ago("2 minutes ago", now) == now - timedelta(minutes=2)
+    assert parse_ago("1 hour ago", now) == now - timedelta(hours=1)
+    assert parse_ago("Reposted 4 hours ago", now) == now - timedelta(hours=4)
+    assert parse_ago("Just now", now) == now
+    assert parse_ago("3 days ago", now) is None   # the date already says this
+    assert parse_ago("", now) is None
+
+
+def test_linkedin_card_time_is_captured():
+    from bs4 import BeautifulSoup
+    from jobspy.linkedin import LinkedIn
+    import scraper
+    scraper._capture_linkedin_ago()
+    card = BeautifulSoup(
+        '<div class="base-search-card" data-entity-urn="urn:li:jobPosting:123">'
+        '<h3 class="base-search-card__title">FP&amp;A Analyst</h3>'
+        '<h4 class="base-search-card__subtitle"><a href="https://x">Acme</a></h4>'
+        '<span class="job-search-card__location">Tel Aviv, Israel</span>'
+        '<time class="job-search-card__listdate--new" datetime="2026-12-21">15 minutes ago</time>'
+        '</div>', "html.parser").div
+
+    class Input:
+        fetch_description = False
+
+    li = LinkedIn()
+    li.scraper_input = Input()
+    post = li._process_job(card, "123")
+    assert scraper._LINKEDIN_AGO[post.job_url] == "15 minutes ago"
+
+
+def test_merge_keeps_exact_time_from_earlier_scrape():
+    from scraper import make_job, merge
+    today = date(2026, 12, 21)
+    first = make_job("linkedin", "FP&A Analyst", "Acme", "", "u1", "2026-12-20", None,
+                     posted_at="2026-12-20T09:30:00+00:00")
+    later = make_job("linkedin", "FP&A Analyst", "Acme", "", "u1", "2026-12-20", None)
+    [job] = merge([first], [later], today, TERMS)
+    assert job["posted_at"] == "2026-12-20T09:30:00+00:00"
+
+
+def test_three_week_window():
+    from scraper import make_job, merge
+    today = date(2026, 12, 21)
+    two_weeks = make_job("linkedin", "FP&A Analyst", "A", "", "u1", "2026-12-07", None)
+    four_weeks = make_job("linkedin", "FP&A Analyst", "B", "", "u2", "2026-11-23", None)
+    assert [j["url"] for j in merge([], [two_weeks, four_weeks], today, TERMS)] == ["u1"]

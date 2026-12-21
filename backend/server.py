@@ -196,7 +196,7 @@ def get_jobs():
         if matched:
             jobs.append({**job, "matched": matched})
     return {**payload, "jobs": jobs, "terms": terms, "demo_allowed": config.ALLOW_DEMO,
-            "auto_scrape_hours": config.AUTO_SCRAPE_HOURS}
+            "auto_scrape_hours": config.AUTO_SCRAPE_HOURS, "max_age_days": config.MAX_AGE_DAYS}
 
 
 class ApplyRequest(BaseModel):
