@@ -24,9 +24,9 @@ def client(request, tmp_path, monkeypatch):
         if not TEST_DB:
             pytest.skip("set TEST_DATABASE_URL to a throwaway Postgres database to run")
         import psycopg
-        with psycopg.connect(TEST_DB) as conn:
-            conn.execute("DROP TABLE IF EXISTS radar_store")
         import storage
+        with psycopg.connect(storage.clean_database_url(TEST_DB)) as conn:
+            conn.execute("DROP TABLE IF EXISTS radar_store")
         monkeypatch.setattr(storage, "_table_ready", False)
         monkeypatch.setattr(config, "DATABASE_URL", TEST_DB)
     else:
@@ -113,3 +113,24 @@ def test_demo_can_be_turned_off(client, monkeypatch):
     monkeypatch.setattr(config, "ALLOW_DEMO", False)
     assert client.post("/api/scrape", json={"demo": True}).status_code == 403
     assert client.get("/api/jobs").json()["demo_allowed"] is False
+
+
+@pytest.mark.parametrize("raw", [
+    "postgresql://u:p@h/db?sslmode=require",
+    "  psql 'postgresql://u:p@h/db?sslmode=require'  ",
+    'DATABASE_URL="postgresql://u:p@h/db?sslmode=require"',
+    "postgres://u:p@h/db?sslmode=require",
+])
+def test_clean_database_url(raw):
+    import storage
+    assert storage.clean_database_url(raw) == "postgresql://u:p@h/db?sslmode=require"
+
+
+def test_database_errors_are_shown_without_password(client, monkeypatch):
+    monkeypatch.setattr(config, "DATABASE_URL", "postgresql://user:s3cretpw@127.0.0.1:1/db?connect_timeout=2")
+    r = client.get("/api/jobs")
+    assert r.status_code == 503
+    assert "Can't connect to the database" in r.json()["detail"]
+    assert "s3cretpw" not in r.text
+    monkeypatch.setattr(config, "DATABASE_URL", "neondb_owner:pw@host")
+    assert "should start with postgresql://" in client.get("/api/jobs").json()["detail"]
