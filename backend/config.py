@@ -20,8 +20,8 @@ LOCATION = os.getenv("RADAR_LOCATION", "Israel")
 # so the default is glassdoor.com, which still searches by the location above.
 GLASSDOOR_COUNTRY = os.getenv("RADAR_GLASSDOOR_COUNTRY", "usa")
 
-# Only jobs posted in the last N days.
-MAX_AGE_DAYS = int(os.getenv("RADAR_MAX_AGE_DAYS", "7"))
+# Only jobs posted in the last N days (3 weeks).
+MAX_AGE_DAYS = int(os.getenv("RADAR_MAX_AGE_DAYS", "21"))
 
 # Results to request per site, per search term.
 RESULTS_PER_SEARCH = int(os.getenv("RADAR_RESULTS_PER_SEARCH", "50"))

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { api } from './api.js'
-import { SOURCE_LABEL, daysAgo, formatDateTime } from './format.js'
+import { SOURCE_LABEL, formatDateTime, postedAgo, postedTime, postedTitle } from './format.js'
 import TermsEditor from './TermsEditor.jsx'
 
 export default function RadarTab({ board, onReload, onApply, onError }) {
@@ -8,6 +8,13 @@ export default function RadarTab({ board, onReload, onApply, onError }) {
   const [term, setTerm] = useState('all')
   const [query, setQuery] = useState('')
   const [showTerms, setShowTerms] = useState(false)
+  const [now, setNow] = useState(Date.now())
+
+  // Keep "5 minutes ago" accurate while the page stays open.
+  useEffect(() => {
+    const t = setInterval(() => setNow(Date.now()), 60000)
+    return () => clearInterval(t)
+  }, [])
 
   const jobs = board?.jobs ?? []
   const terms = board?.terms ?? []
@@ -18,7 +25,7 @@ export default function RadarTab({ board, onReload, onApply, onError }) {
       .filter((j) => source === 'all' || j.source === source)
       .filter((j) => term === 'all' || j.matched === term)
       .filter((j) => !q || `${j.title} ${j.company} ${j.location}`.toLowerCase().includes(q))
-      .sort((a, b) => (b.date_posted || '').localeCompare(a.date_posted || ''))
+      .sort((a, b) => postedTime(b) - postedTime(a))
   }, [jobs, source, term, query])
 
   // If the selected term was removed, fall back to "all".
@@ -61,7 +68,7 @@ export default function RadarTab({ board, onReload, onApply, onError }) {
         </div>
       ) : (
         <ul className="pr-list">
-          {visible.map((job) => <JobCard key={job.id} job={job} onApply={onApply} />)}
+          {visible.map((job) => <JobCard key={job.id} job={job} now={now} onApply={onApply} />)}
         </ul>
       )}
     </section>
@@ -72,7 +79,7 @@ function Chip({ on, onClick, children }) {
   return <button className={`pr-chip${on ? ' on' : ''}`} aria-pressed={on} onClick={onClick}>{children}</button>
 }
 
-function JobCard({ job, onApply }) {
+function JobCard({ job, now, onApply }) {
   return (
     <li className="pr-card">
       {/* The title link stretches over the whole card, so a click anywhere opens the posting. */}
@@ -85,7 +92,8 @@ function JobCard({ job, onApply }) {
         {job.location && <> · {job.location}</>}
       </p>
       <p className="pr-card-meta pr-muted">
-        Posted {daysAgo(job.date_posted)} · matched “{job.matched}”
+        <span className="pr-posted" title={postedTitle(job)}>Posted {postedAgo(job, now)}</span>
+        {' '}· matched “{job.matched}”
       </p>
       <button className="pr-btn pr-apply" onClick={() => onApply(job)}>✓ I applied</button>
     </li>
@@ -133,7 +141,7 @@ function ScrapeBar({ board, onDone, onError, showTerms, onToggleTerms }) {
           {running ? <><span className="pr-spin" aria-hidden /> Scraping…</> : '↻ Run scraper now'}
         </button>
         <button className="pr-btn" onClick={onToggleTerms} aria-expanded={showTerms}>
-          ✎ Search terms
+          ✎ Edit Items
         </button>
         {board?.demo_allowed && (
           <button className="pr-link" onClick={() => start(true)} disabled={running}

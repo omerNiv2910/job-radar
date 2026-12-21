@@ -3,7 +3,7 @@
 The companies and links are placeholders, not real postings.
 """
 
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta, timezone
 
 from scraper import make_job
 
@@ -24,10 +24,17 @@ _SAMPLES = [
 
 
 def sample_jobs(today: date) -> list[dict]:
+    now = datetime.now(timezone.utc)
     jobs = []
     for i, (source, title, company, location, days_ago) in enumerate(_SAMPLES):
         url = (f"https://www.linkedin.com/jobs/view/{4400000000 + i}" if source == "linkedin"
                else f"https://www.glassdoor.com/job-listing/demo?jl={1009000000 + i}")
-        jobs.append(make_job(source, title, company, location, url,
-                             (today - timedelta(days=days_ago)).isoformat(), None))
+        exact = None
+        if source == "linkedin" and days_ago == 0:
+            exact = now - timedelta(minutes=7)  # LinkedIn shows "7 minutes ago"
+        elif source == "linkedin" and days_ago == 1:
+            exact = now - timedelta(hours=5)
+        posted = (exact.date() if exact else today - timedelta(days=days_ago)).isoformat()
+        jobs.append(make_job(source, title, company, location, url, posted, None,
+                             posted_at=exact.isoformat(timespec="seconds") if exact else None))
     return jobs
