@@ -1,0 +1,85 @@
+import sys
+from datetime import date
+from pathlib import Path
+
+import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+import config  # noqa: E402
+
+TERMS = list(config.DEFAULT_TERMS)
+
+
+@pytest.fixture()
+def client(tmp_path, monkeypatch):
+    monkeypatch.setattr(config, "JOBS_FILE", tmp_path / "jobs.json")
+    monkeypatch.setattr(config, "APPLIED_FILE", tmp_path / "applied.json")
+    monkeypatch.setattr(config, "SETTINGS_FILE", tmp_path / "settings.json")
+    from fastapi.testclient import TestClient
+    import server
+    return TestClient(server.app)
+
+
+@pytest.mark.parametrize("title, expected", [
+    ("FP&A Analyst", "FP&A analyst"),
+    ("Senior FP & A Analyst", "Senior FP&A analyst"),
+    ("fp&a analyst - EMEA", "FP&A analyst"),
+    ("Financial Planning Analyst (Hybrid)", "Financial planning analyst"),
+    ("Senior Finance Business Partner", "Finance business partner"),
+    ("FP&A Manager", None),
+    ("Accountant", None),
+    ("Financial Planning Analysts Lead", None),  # whole words only
+])
+def test_match_title(title, expected):
+    from scraper import match_title
+    assert match_title(title, TERMS) == expected
+
+
+def test_merge_dedupes_and_drops_old_jobs():
+    from scraper import make_job, merge
+    today = date(2026, 12, 21)
+    a = make_job("linkedin", "FP&A Analyst", "Acme", "", "u1", "2026-12-20", None)
+    dup = make_job("linkedin", "FP&A Analyst", "Acme", "", "u1?trk=x", "2026-12-19", None)
+    old = make_job("linkedin", "FP&A Analyst", "Old Co", "", "u2", "2026-12-01", None)
+    other = make_job("glassdoor", "Accountant", "Acme", "", "u3", "2026-12-20", None)
+    result = merge([old, other], [a, dup], today, TERMS)
+    assert [j["url"] for j in result] == ["u1"]
+
+
+def test_full_flow(client):
+    assert client.get("/api/terms").json()["terms"] == TERMS
+
+    import scraper
+    scraper.refresh(demo=True)
+    jobs = client.get("/api/jobs").json()["jobs"]
+    titles = {j["title"] for j in jobs}
+    assert "FP&A Manager" not in titles and "Accountant" not in titles
+    assert len(jobs) == 9
+
+    job = jobs[0]
+    assert client.post("/api/applied", json={"job_id": job["id"]}).status_code == 201
+    assert job["id"] not in {j["id"] for j in client.get("/api/jobs").json()["jobs"]}
+    applied = client.get("/api/applied").json()["applied"]
+    assert applied[0]["id"] == job["id"] and applied[0]["status"] == "Applied"
+
+    r = client.patch(f"/api/applied/{job['id']}", json={"status": "Interviewing", "notes": "HR call"})
+    assert r.json()["status"] == "Interviewing"
+    assert client.patch(f"/api/applied/{job['id']}", json={"status": "Bogus"}).status_code == 400
+
+    assert client.delete(f"/api/applied/{job['id']}").status_code == 204
+    assert len(client.get("/api/jobs").json()["jobs"]) == 9
+
+
+def test_terms_editing(client):
+    import scraper
+    scraper.refresh(demo=True)
+    r = client.put("/api/terms", json={"terms": ["FP&A analyst", " fp & a  analyst ", "FP&A Manager"]})
+    assert r.json()["terms"] == ["FP&A analyst", "FP&A Manager"]
+    # Removed terms hide their jobs at once; new terms take effect on the next run.
+    titles = {j["title"] for j in client.get("/api/jobs").json()["jobs"]}
+    assert "Financial Planning Analyst" not in titles
+    scraper.refresh(demo=True)
+    titles = {j["title"] for j in client.get("/api/jobs").json()["jobs"]}
+    assert "FP&A Manager" in titles
+    assert client.put("/api/terms", json={"terms": ["  "]}).status_code == 400
