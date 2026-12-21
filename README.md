@@ -62,12 +62,13 @@ Environment variables (see `backend/config.py`):
 | `RADAR_MAX_AGE_DAYS` | `7` | Only jobs posted in the last N days |
 | `RADAR_RESULTS_PER_SEARCH` | `50` | Results per site, per term |
 | `RADAR_SITES` | `linkedin,glassdoor` | Which sites to scrape |
+| `RADAR_PAUSE_SECONDS` | `4` | Pause between searches, to avoid rate limits |
 
 Data is saved as JSON in `backend/data/` (`jobs.json`, `applied.json`, `settings.json`).
 
 ## Notes
 
-- LinkedIn and Glassdoor don't offer a public jobs API; JobSpy reads their public job search pages. Glassdoor in particular sometimes blocks automated requests. When a site fails, the board shows it in red (hover for the reason) and keeps the jobs from earlier runs.
+- LinkedIn and Glassdoor don't offer a public jobs API; JobSpy reads their public job search pages. Glassdoor often blocks automated requests (it refused every request from a cloud server in testing; a home connection has a better chance). LinkedIn may rate-limit if you run the scraper many times in a row. When a site fails, the board shows it in red (hover for the reason) and keeps the jobs from earlier runs.
 - Removing a search term hides its jobs right away; after adding a term, run the scraper to fetch its jobs.
 
 ## Tests

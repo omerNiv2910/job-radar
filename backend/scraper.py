@@ -14,6 +14,7 @@ import argparse
 import hashlib
 import math
 import re
+import time
 from datetime import date, datetime, timedelta, timezone
 
 import config
@@ -112,7 +113,9 @@ def scrape_site(site: str, terms: list[str]) -> tuple[list[dict], str | None]:
     from jobspy import scrape_jobs  # imported here so --demo and tests need no network libs
 
     jobs, errors = [], []
-    for term in terms:
+    for i, term in enumerate(terms):
+        if i:
+            time.sleep(config.PAUSE_BETWEEN_SEARCHES)  # LinkedIn rate-limits rapid searches
         try:
             df = scrape_jobs(
                 site_name=[site],

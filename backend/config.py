@@ -26,6 +26,9 @@ MAX_AGE_DAYS = int(os.getenv("RADAR_MAX_AGE_DAYS", "7"))
 # Results to request per site, per search term.
 RESULTS_PER_SEARCH = int(os.getenv("RADAR_RESULTS_PER_SEARCH", "50"))
 
+# Seconds to wait between searches, to avoid being rate-limited.
+PAUSE_BETWEEN_SEARCHES = float(os.getenv("RADAR_PAUSE_SECONDS", "4"))
+
 SITES = [s.strip() for s in os.getenv("RADAR_SITES", "linkedin,glassdoor").split(",") if s.strip()]
 
 DATA_DIR = Path(os.getenv("RADAR_DATA_DIR", Path(__file__).resolve().parent / "data"))
