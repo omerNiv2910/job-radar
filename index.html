@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Job Radar</title>
+<style>
+:root{
+  --surface-000:#ffffff;--surface-100:#f5f4ef;--surface-200:#eae8e1;--line:#d9d6cc;
+  --ink:#16181b;--ink-muted:#5b5f66;--on-ink:#f5f4ef;
+  --accent:#0e6e55;--accent-tint:#dcefe8;--amber:#8f4506;--amber-tint:#f8e8d4;
+  --slate:#34507d;--slate-tint:#e0e7f2;
+  --font-sans:"IBM Plex Sans",system-ui,sans-serif;--font-mono:"IBM Plex Mono",ui-monospace,monospace;
+  --space-1:4px;--space-2:8px;--space-3:12px;--space-4:16px;--space-6:24px;
+  --radius-sm:4px;--radius-md:8px;--radius-pill:999px;
+  color-scheme:light dark;
+}
+@media (prefers-color-scheme:dark){:root{
+  --surface-000:#1c1f22;--surface-100:#131517;--surface-200:#262a2e;--line:#34393e;
+  --ink:#eceae4;--ink-muted:#a3a7ad;--on-ink:#131517;
+  --accent:#4fc7a0;--accent-tint:#173b31;--amber:#f0a54a;--amber-tint:#3d2a14;
+  --slate:#9db6e0;--slate-tint:#1f2b40;
+}}
+html,body{margin:0;min-height:100%;background:var(--surface-100)}
+</style>
+<link rel="stylesheet" href="bundle.css">
+</head>
+<body>
+<script src="https://unpkg.com/react@18.3.1/umd/react.production.min.js" crossorigin></script>
+<script src="https://unpkg.com/react-dom@18.3.1/umd/react-dom.production.min.js" crossorigin></script>
+<script src="bundle.js"></script>
+<div id="root" style="min-height:100%"></div>
+<script src="render.js"></script>
+</body>
+</html>
